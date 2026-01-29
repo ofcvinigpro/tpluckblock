@@ -1,0 +1,216 @@
+-- =========================================
+-- SERVIÇOS
+-- =========================================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+
+-- =========================================
+-- CONFIG VELOCIDADE (NÃO MEXER)
+-- =========================================
+local velocidadeAtual = 16
+local VELOCIDADE_MIN = 8
+local VELOCIDADE_MAX = 150
+local PASSO = 5
+
+-- Pontos de teleporte
+local pontoA = nil
+local pontoB = nil
+
+-- Conexões
+local antiKillConn
+local speedConn
+local touchBlockConn
+
+-- =========================================
+-- 🚫 BLOQUEIO TOTAL DE TOUCHED
+-- =========================================
+local function bloquearTouch(character)
+	for _, obj in ipairs(character:GetDescendants()) do
+		if obj:IsA("BasePart") then
+			obj.CanTouch = false
+		end
+	end
+end
+
+-- =========================================
+-- 🔒 IMORTALIDADE TOTAL
+-- =========================================
+local function aplicarImortalidade(character)
+	local humanoid = character:WaitForChild("Humanoid")
+	local hrp = character:WaitForChild("HumanoidRootPart")
+
+	humanoid.BreakJointsOnDeath = false
+	humanoid.RequiresNeck = false
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+
+	if antiKillConn then antiKillConn:Disconnect() end
+	if speedConn then speedConn:Disconnect() end
+	if touchBlockConn then touchBlockConn:Disconnect() end
+
+	antiKillConn = RunService.PreSimulation:Connect(function()
+		if humanoid then
+			humanoid.Health = humanoid.MaxHealth
+		end
+	end)
+
+	speedConn = RunService.Stepped:Connect(function()
+		if humanoid then
+			humanoid.WalkSpeed = velocidadeAtual
+		end
+	end)
+
+	touchBlockConn = RunService.Stepped:Connect(function()
+		if character then
+			bloquearTouch(character)
+		end
+	end)
+
+	humanoid.Died:Connect(function()
+		task.wait()
+		humanoid.Health = humanoid.MaxHealth
+	end)
+end
+
+-- Inicial
+if player.Character then
+	aplicarImortalidade(player.Character)
+	bloquearTouch(player.Character)
+end
+
+player.CharacterAdded:Connect(function(char)
+	task.wait(0.1)
+	aplicarImortalidade(char)
+	bloquearTouch(char)
+end)
+
+-- =========================================
+-- 🖥️ INTERFACE
+-- =========================================
+local gui = Instance.new("ScreenGui")
+gui.Name = "ControlGUI"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 260, 0, 360)
+frame.Position = UDim2.new(0, 20, 0.5, -180)
+frame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+frame.BorderSizePixel = 0
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 14)
+
+local function criarBotao(texto, y)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -20, 0, 42)
+	btn.Position = UDim2.new(0, 10, 0, y)
+	btn.Text = texto
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 14
+	btn.TextColor3 = Color3.new(1,1,1)
+	btn.BackgroundColor3 = Color3.fromRGB(55,55,55)
+	btn.BorderSizePixel = 0
+	btn.Parent = frame
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0,8)
+	return btn
+end
+
+-- Botões
+local btnSalvarA = criarBotao("Salvar Ponto A", 10)
+local btnSalvarB = criarBotao("Salvar Ponto B", 60)
+local btnAToB   = criarBotao("Teleportar A → B", 110)
+local btnBToA   = criarBotao("Teleportar B → A", 160)
+
+local btnMaisVel  = criarBotao("➕ Aumentar Velocidade", 215)
+local btnMenosVel = criarBotao("➖ Diminuir Velocidade", 260)
+local btnResetVel = criarBotao("♻ Resetar Velocidade", 305)
+
+-- =========================================
+-- 📍 TELEPORTE
+-- =========================================
+btnSalvarA.MouseButton1Click:Connect(function()
+	if player.Character then
+		pontoA = player.Character.HumanoidRootPart.CFrame
+	end
+end)
+
+btnSalvarB.MouseButton1Click:Connect(function()
+	if player.Character then
+		pontoB = player.Character.HumanoidRootPart.CFrame
+	end
+end)
+
+btnAToB.MouseButton1Click:Connect(function()
+	if pontoB and player.Character then
+		player.Character.HumanoidRootPart.CFrame = pontoB
+	end
+end)
+
+btnBToA.MouseButton1Click:Connect(function()
+	if pontoA and player.Character then
+		player.Character.HumanoidRootPart.CFrame = pontoA
+	end
+end)
+
+-- =========================================
+-- ⚡ VELOCIDADE (INALTERADA)
+-- =========================================
+btnMaisVel.MouseButton1Click:Connect(function()
+	velocidadeAtual = math.clamp(velocidadeAtual + PASSO, VELOCIDADE_MIN, VELOCIDADE_MAX)
+end)
+
+btnMenosVel.MouseButton1Click:Connect(function()
+	velocidadeAtual = math.clamp(velocidadeAtual - PASSO, VELOCIDADE_MIN, VELOCIDADE_MAX)
+end)
+
+btnResetVel.MouseButton1Click:Connect(function()
+	velocidadeAtual = 16
+end)
+
+-- =========================================
+-- 🖱️ DRAG DO FRAME (AGORA NO LUGAR CERTO)
+-- =========================================
+local dragging = false
+local dragInput, mousePos, framePos
+
+local function update(input)
+	local delta = input.Position - mousePos
+	frame.Position = UDim2.new(
+		framePos.X.Scale,
+		framePos.X.Offset + delta.X,
+		framePos.Y.Scale,
+		framePos.Y.Offset + delta.Y
+	)
+end
+
+frame.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		dragging = true
+		mousePos = input.Position
+		framePos = frame.Position
+
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+			end
+		end)
+	end
+end)
+
+frame.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseMovement then
+		dragInput = input
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if input == dragInput and dragging then
+		update(input)
+	end
+end)
+
+-- =========================================
+-- ✅ PASSOU 1x, 2x, 10x NA COR → NÃO MORRE
+-- =========================================
