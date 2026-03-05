@@ -1,216 +1,221 @@
--- =========================================
--- SERVIÇOS
--- =========================================
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
+--// Rayfield
+local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
 
+--// Window
+local Window = Rayfield:CreateWindow({
+	Name = "Escape Waves For Lucky Blocks",
+	LoadingTitle = "Escape Waves",
+	LoadingSubtitle = "by:igvinipro",
+	ConfigurationSaving = {
+		Enabled = false
+	}
+})
+
+--// Tabs
+local TabMovement = Window:CreateTab("Movimento", 4483362458)
+local TabTeleport = Window:CreateTab("Teleporte", 4483362458)
+local TabInfo = Window:CreateTab("Info", 4483362458)
+
+--// Player
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
 local player = Players.LocalPlayer
 
--- =========================================
--- CONFIG VELOCIDADE (NÃO MEXER)
--- =========================================
-local velocidadeAtual = 16
-local VELOCIDADE_MIN = 8
-local VELOCIDADE_MAX = 150
-local PASSO = 5
+--// Vars
+local speedValue = 16
+local flySpeed = 80
+local flyEnabled = false
 
--- Pontos de teleporte
-local pontoA = nil
-local pontoB = nil
+--// Character
+local function getChar()
+	return player.Character or player.CharacterAdded:Wait()
+end
 
--- Conexões
-local antiKillConn
-local speedConn
-local touchBlockConn
+--// Apply Speed
+local function applySpeed()
+	local hum = getChar():FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.WalkSpeed = speedValue
+	end
+end
 
--- =========================================
--- 🚫 BLOQUEIO TOTAL DE TOUCHED
--- =========================================
-local function bloquearTouch(character)
-	for _, obj in ipairs(character:GetDescendants()) do
-		if obj:IsA("BasePart") then
-			obj.CanTouch = false
+--// WalkSpeed Slider (camuflado)
+TabMovement:CreateSlider({
+	Name = "Velocidade",
+	Range = {16, 200},
+	Increment = 1,
+	CurrentValue = 16,
+	Callback = function(v)
+		speedValue = v
+		applySpeed()
+	end
+})
+
+--// Fly System
+local bodyGyro, bodyVelocity
+local flyConn
+
+local function enableFly()
+	if flyEnabled then return end
+	flyEnabled = true
+
+	local char = getChar()
+	local root = char:WaitForChild("HumanoidRootPart")
+
+	bodyGyro = Instance.new("BodyGyro")
+	bodyGyro.P = 9e4
+	bodyGyro.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+	bodyGyro.CFrame = root.CFrame
+	bodyGyro.Parent = root
+
+	bodyVelocity = Instance.new("BodyVelocity")
+	bodyVelocity.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+	bodyVelocity.Parent = root
+
+	flyConn = RunService.RenderStepped:Connect(function()
+		local cam = workspace.CurrentCamera
+		local dir = Vector3.zero
+
+		if UIS:IsKeyDown(Enum.KeyCode.W) then dir += cam.CFrame.LookVector end
+		if UIS:IsKeyDown(Enum.KeyCode.S) then dir -= cam.CFrame.LookVector end
+		if UIS:IsKeyDown(Enum.KeyCode.A) then dir -= cam.CFrame.RightVector end
+		if UIS:IsKeyDown(Enum.KeyCode.D) then dir += cam.CFrame.RightVector end
+		if UIS:IsKeyDown(Enum.KeyCode.Space) then dir += Vector3.new(0,1,0) end
+		if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then dir -= Vector3.new(0,1,0) end
+
+		if dir.Magnitude > 0 then
+			dir = dir.Unit
+		end
+
+		bodyVelocity.Velocity = dir * flySpeed
+		bodyGyro.CFrame = cam.CFrame
+	end)
+end
+
+local function disableFly()
+	flyEnabled = false
+	if flyConn then flyConn:Disconnect() end
+	if bodyGyro then bodyGyro:Destroy() end
+	if bodyVelocity then bodyVelocity:Destroy() end
+end
+
+--// Fly Toggle (camuflado)
+TabMovement:CreateToggle({
+	Name = "Voar",
+	CurrentValue = false,
+	Callback = function(v)
+		if v then
+			enableFly()
+		else
+			disableFly()
+		end
+	end
+})
+
+--// Fly Speed
+TabMovement:CreateSlider({
+	Name = "Fly Speed",
+	Range = {20, 300},
+	Increment = 5,
+	CurrentValue = 80,
+	Callback = function(v)
+		flySpeed = v
+	end
+})
+
+--// TELEPORT SYSTEM
+local savedBase
+local savedEnd
+
+--// FILE SYSTEM (persistência entre servidores)
+local FILE_NAME = "escape_waves_tp.json"
+
+local function saveToFile()
+	local data = {
+		base = savedBase and {savedBase:GetComponents()} or nil,
+		fim = savedEnd and {savedEnd:GetComponents()} or nil
+	}
+	writefile(FILE_NAME, HttpService:JSONEncode(data))
+end
+
+local function loadFromFile()
+	if not isfile(FILE_NAME) then return end
+
+	local success, data = pcall(function()
+		return HttpService:JSONDecode(readfile(FILE_NAME))
+	end)
+
+	if success and data then
+		if data.base then
+			savedBase = CFrame.new(unpack(data.base))
+		end
+		if data.fim then
+			savedEnd = CFrame.new(unpack(data.fim))
 		end
 	end
 end
 
--- =========================================
--- 🔒 IMORTALIDADE TOTAL
--- =========================================
-local function aplicarImortalidade(character)
-	local humanoid = character:WaitForChild("Humanoid")
-	local hrp = character:WaitForChild("HumanoidRootPart")
+loadFromFile()
 
-	humanoid.BreakJointsOnDeath = false
-	humanoid.RequiresNeck = false
-	humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
-
-	if antiKillConn then antiKillConn:Disconnect() end
-	if speedConn then speedConn:Disconnect() end
-	if touchBlockConn then touchBlockConn:Disconnect() end
-
-	antiKillConn = RunService.PreSimulation:Connect(function()
-		if humanoid then
-			humanoid.Health = humanoid.MaxHealth
+local function tripleAction(action)
+	task.spawn(function()
+		for i = 1, 3 do
+			action()
+			task.wait(1)
 		end
 	end)
+end
 
-	speedConn = RunService.Stepped:Connect(function()
-		if humanoid then
-			humanoid.WalkSpeed = velocidadeAtual
+--// Save Positions
+TabTeleport:CreateButton({
+	Name = "Salvar a Base",
+	Callback = function()
+		local root = getChar():FindFirstChild("HumanoidRootPart")
+		if root then
+			savedBase = root.CFrame
+			saveToFile()
 		end
-	end)
+	end
+})
 
-	touchBlockConn = RunService.Stepped:Connect(function()
-		if character then
-			bloquearTouch(character)
+TabTeleport:CreateButton({
+	Name = "Salvar o Fim",
+	Callback = function()
+		local root = getChar():FindFirstChild("HumanoidRootPart")
+		if root then
+			savedEnd = root.CFrame
+			saveToFile()
 		end
-	end)
-
-	humanoid.Died:Connect(function()
-		task.wait()
-		humanoid.Health = humanoid.MaxHealth
-	end)
-end
-
--- Inicial
-if player.Character then
-	aplicarImortalidade(player.Character)
-	bloquearTouch(player.Character)
-end
-
-player.CharacterAdded:Connect(function(char)
-	task.wait(0.1)
-	aplicarImortalidade(char)
-	bloquearTouch(char)
-end)
-
--- =========================================
--- 🖥️ INTERFACE
--- =========================================
-local gui = Instance.new("ScreenGui")
-gui.Name = "ControlGUI"
-gui.ResetOnSpawn = false
-gui.Parent = player:WaitForChild("PlayerGui")
-
-local frame = Instance.new("Frame")
-frame.Size = UDim2.new(0, 260, 0, 360)
-frame.Position = UDim2.new(0, 20, 0.5, -180)
-frame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
-frame.BorderSizePixel = 0
-frame.Parent = gui
-Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 14)
-
-local function criarBotao(texto, y)
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, -20, 0, 42)
-	btn.Position = UDim2.new(0, 10, 0, y)
-	btn.Text = texto
-	btn.Font = Enum.Font.GothamBold
-	btn.TextSize = 14
-	btn.TextColor3 = Color3.new(1,1,1)
-	btn.BackgroundColor3 = Color3.fromRGB(55,55,55)
-	btn.BorderSizePixel = 0
-	btn.Parent = frame
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(0,8)
-	return btn
-end
-
--- Botões
-local btnSalvarA = criarBotao("Salvar Ponto A", 10)
-local btnSalvarB = criarBotao("Salvar Ponto B", 60)
-local btnAToB   = criarBotao("Teleportar A → B", 110)
-local btnBToA   = criarBotao("Teleportar B → A", 160)
-
-local btnMaisVel  = criarBotao("➕ Aumentar Velocidade", 215)
-local btnMenosVel = criarBotao("➖ Diminuir Velocidade", 260)
-local btnResetVel = criarBotao("♻ Resetar Velocidade", 305)
-
--- =========================================
--- 📍 TELEPORTE
--- =========================================
-btnSalvarA.MouseButton1Click:Connect(function()
-	if player.Character then
-		pontoA = player.Character.HumanoidRootPart.CFrame
 	end
-end)
+})
 
-btnSalvarB.MouseButton1Click:Connect(function()
-	if player.Character then
-		pontoB = player.Character.HumanoidRootPart.CFrame
+--// Teleports (3x com delay)
+TabTeleport:CreateButton({
+	Name = "Base",
+	Callback = function()
+		if savedBase then
+			tripleAction(function()
+				getChar():PivotTo(savedBase)
+			end)
+		end
 	end
-end)
+})
 
-btnAToB.MouseButton1Click:Connect(function()
-	if pontoB and player.Character then
-		player.Character.HumanoidRootPart.CFrame = pontoB
+TabTeleport:CreateButton({
+	Name = "Fim",
+	Callback = function()
+		if savedEnd then
+			tripleAction(function()
+				getChar():PivotTo(savedEnd)
+			end)
+		end
 	end
-end)
+})
 
-btnBToA.MouseButton1Click:Connect(function()
-	if pontoA and player.Character then
-		player.Character.HumanoidRootPart.CFrame = pontoA
-	end
-end)
-
--- =========================================
--- ⚡ VELOCIDADE (INALTERADA)
--- =========================================
-btnMaisVel.MouseButton1Click:Connect(function()
-	velocidadeAtual = math.clamp(velocidadeAtual + PASSO, VELOCIDADE_MIN, VELOCIDADE_MAX)
-end)
-
-btnMenosVel.MouseButton1Click:Connect(function()
-	velocidadeAtual = math.clamp(velocidadeAtual - PASSO, VELOCIDADE_MIN, VELOCIDADE_MAX)
-end)
-
-btnResetVel.MouseButton1Click:Connect(function()
-	velocidadeAtual = 16
-end)
-
--- =========================================
--- 🖱️ DRAG DO FRAME (AGORA NO LUGAR CERTO)
--- =========================================
-local dragging = false
-local dragInput, mousePos, framePos
-
-local function update(input)
-	local delta = input.Position - mousePos
-	frame.Position = UDim2.new(
-		framePos.X.Scale,
-		framePos.X.Offset + delta.X,
-		framePos.Y.Scale,
-		framePos.Y.Offset + delta.Y
-	)
-end
-
-frame.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 then
-		dragging = true
-		mousePos = input.Position
-		framePos = frame.Position
-
-		input.Changed:Connect(function()
-			if input.UserInputState == Enum.UserInputState.End then
-				dragging = false
-			end
-		end)
-	end
-end)
-
-frame.InputChanged:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseMovement then
-		dragInput = input
-	end
-end)
-
-UserInputService.InputChanged:Connect(function(input)
-	if input == dragInput and dragging then
-		update(input)
-	end
-end)
-
--- =========================================
--- ✅ PASSOU 1x, 2x, 10x NA COR → NÃO MORRE
--- =========================================
+--// INFO (camuflagem)
+TabInfo:CreateSection("Cliente Premium")
+TabInfo:CreateLabel("Versão: 1.0.0")
+TabInfo:CreateLabel("Build: by:igvinipro")
+TabInfo:CreateLabel("Session: Ativa")
